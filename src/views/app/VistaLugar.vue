@@ -1,10 +1,11 @@
 <script setup>
-import { computed, nextTick, ref, shallowRef, toRef, watch } from "vue";
+import { computed, nextTick, onMounted, ref, shallowRef, toRef, watch } from "vue";
 import MapaDeZona from "@/components/MapaDeZona.vue";
 import FichaNegocio from "@/components/FichaNegocio.vue";
 import AnilloIvc from "@/components/AnilloIvc.vue";
 import ContadorAnimado from "@/components/ContadorAnimado.vue";
-import { periods, pedestrianHeat, vehicularHeat, transitAt, transitLabel, poiGroups } from "@/lib/transit";
+import PanelVentas from "@/components/PanelVentas.vue";
+import { periods, pedestrianFlows, pedestrianNodes, vehicularFlows, transitAt, transitLabel, poiGroups } from "@/lib/transit";
 import { loadAround, loadBounds, mergedData } from "@/lib/osm";
 import { findSimilarBusinesses } from "@/lib/places";
 import { analyzeReviews } from "@/lib/reviews";
@@ -31,6 +32,7 @@ const searching = ref(false);
 const error = ref("");
 
 const menuOpen = ref(false);
+const showResults = ref(false);
 
 const sheet = ref(null);
 const selected = ref(null);
@@ -67,8 +69,8 @@ const layerGroups = computed(() => [
   {
     title: "Tránsito",
     items: [
-      { key: "pedestrian", label: "Gente a pie", hint: "Comercios, paradas y calles peatonales", swatch: "legend-ped" },
-      { key: "vehicular", label: "Autos", hint: "Avenidas según su jerarquía", swatch: "legend-veh" },
+      { key: "pedestrian", label: "Gente a pie", hint: "Corredores peatonales + actividad en comercios", swatch: "legend-ped" },
+      { key: "vehicular", label: "Autos", hint: "Corredores vehiculares por avenida", swatch: "legend-veh" },
       { key: "live", label: "Tráfico en vivo", hint: hasTomTomKey ? "TomTom, tiempo real" : "Requiere clave de TomTom", disabled: !hasTomTomKey },
     ],
   },
@@ -92,8 +94,9 @@ const activeLayers = computed(
   () => layerGroups.value.flatMap((g) => g.items).filter((item) => layers[item.key] && !item.disabled).length,
 );
 const hasOsm = computed(() => osm.value.roads.length + osm.value.pois.length > 0);
-const pedHeat = computed(() => (layers.pedestrian ? pedestrianHeat(osm.value, period.value) : []));
-const vehHeat = computed(() => (layers.vehicular ? vehicularHeat(osm.value, period.value) : []));
+const pedFlows = computed(() => (layers.pedestrian ? pedestrianFlows(osm.value, period.value) : []));
+const pedNodes = computed(() => (layers.pedestrian ? pedestrianNodes(osm.value, period.value) : []));
+const vehFlows = computed(() => (layers.vehicular ? vehicularFlows(osm.value, period.value) : []));
 const transit = computed(() => (center.value && hasOsm.value ? transitAt(osm.value, center.value, radius.value) : null));
 const now = computed(() => transit.value?.byPeriod.find((p) => p.id === period.value));
 
@@ -249,7 +252,7 @@ async function analyze() {
 
   try {
     const [search, flow] = await Promise.all([
-      findSimilarBusinesses(params),
+      findSimilarBusinesses({ ...params, osmPois: osm.value.pois }),
       hasTomTomKey ? fetchFlowSegment(params.center).catch(() => null) : null,
       refreshOsm((onCell) => loadAround(params.center, params.radius * 2.5, onCell)),
       wait(2200),
@@ -259,8 +262,9 @@ async function analyze() {
     result.value = { ...search, reviews, rec, flow, params };
     analyzedKey.value = currentKey.value;
     status.value = "done";
+    showResults.value = true;
     await nextTick();
-    resultsRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+    resultsRef.value?.scrollTo?.({ top: 0, behavior: "smooth" });
   } catch (e) {
     console.error(e);
     error.value = "Algo salió mal al analizar el área. Intenta de nuevo.";
@@ -278,167 +282,132 @@ function useSpot() {
 function stars(r) {
   return r == null ? "" : "★".repeat(Math.round(r)) + "☆".repeat(5 - Math.round(r));
 }
+
+onMounted(() => {
+  nextTick(() => {
+    mapRef.value?.invalidate();
+    setTimeout(() => mapRef.value?.invalidate(), 200);
+  });
+});
 </script>
 
 <template>
-  <section class="mx-auto max-w-[1500px] px-3 pt-4 pb-16 md:px-6">
-    <div class="flex flex-wrap items-end justify-between gap-2 px-2 animate-[fade-up_.6s_var(--ease-soft)_both]">
-      <h1 class="title text-3xl sm:text-4xl">¿Dónde abrir <span class="italic text-sage">tu negocio</span>?</h1>
-      <p class="text-sm text-mute">Elige el área, activa las capas que quieras y analiza tu idea.</p>
+  <div class="lugar-stage">
+    <div class="map-plane">
+      <MapaDeZona
+        ref="mapRef"
+        :center="center"
+        :radius="radius"
+        :layers="layers"
+        :ped-flows="pedFlows"
+        :ped-nodes="pedNodes"
+        :veh-flows="vehFlows"
+        :pois="osm.pois"
+        :places="showAnalysis ? result.places : []"
+        :best-spot="showAnalysis ? result.rec.bestSpot : null"
+        :selected="selected"
+        :initial-view="initialView"
+        @pick="setCenter"
+        @view="onView"
+        @select="selectBusiness"
+      />
     </div>
 
-    <div class="relative mt-4">
-      <!-- Mapa -->
-      <div class="card relative h-[68svh] min-h-[460px] overflow-hidden !rounded-[1.75rem] lg:h-[calc(100svh-8.5rem)] lg:min-h-[620px] animate-[fade-up_.8s_.1s_var(--ease-soft)_both]">
-        <MapaDeZona
-          ref="mapRef"
-          :center="center"
-          :radius="radius"
-          :layers="layers"
-          :ped-heat="pedHeat"
-          :veh-heat="vehHeat"
-          :pois="osm.pois"
-          :places="showAnalysis ? result.places : []"
-          :best-spot="showAnalysis ? result.rec.bestSpot : null"
-          :selected="selected"
-          :initial-view="initialView"
-          @pick="setCenter"
-          @view="onView"
-          @select="selectBusiness"
+    <Transition name="fade">
+      <div v-if="placeState.mode === 'google'" class="absolute inset-0 z-[580] bg-[#051630]">
+        <iframe
+          v-if="googleSrc"
+          :key="googleSrc"
+          :src="googleSrc"
+          title="Negocios registrados en Google Maps"
+          class="h-full w-full border-0"
+          referrerpolicy="no-referrer-when-downgrade"
         />
+        <form
+          class="glass absolute bottom-8 left-1/2 z-[590] flex w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 items-center gap-1 p-1.5"
+          @submit.prevent="searchGoogle()"
+        >
+          <input
+            v-model="googleSearch"
+            class="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none placeholder:text-mute"
+            placeholder="Buscar en Google Maps…"
+            aria-label="Buscar negocios en Google Maps"
+          />
+          <button type="submit" class="btn-primary !px-4 !py-2 text-xs">Buscar</button>
+        </form>
+      </div>
+    </Transition>
 
-        <!-- Vista de Google Maps -->
-        <Transition name="fade">
-          <div v-if="placeState.mode === 'google'" class="absolute inset-0 z-[580] bg-sand">
-            <iframe
-              v-if="googleSrc"
-              :key="googleSrc"
-              :src="googleSrc"
-              title="Negocios registrados en Google Maps"
-              class="h-full w-full border-0"
-              referrerpolicy="no-referrer-when-downgrade"
-            />
-            <form
-              class="glass absolute bottom-7 left-1/2 flex w-[min(28rem,calc(100%-6rem))] -translate-x-1/2 items-center gap-1 rounded-full p-1.5 lg:left-[calc(50%-190px)]"
-              @submit.prevent="searchGoogle()"
-            >
-              <svg viewBox="0 0 24 24" class="ml-2 h-4 w-4 shrink-0 text-mute" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-              <input
-                v-model="googleSearch"
-                class="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-mute"
-                placeholder="Buscar en Google Maps: cafetería, farmacia…"
-                aria-label="Buscar negocios en Google Maps"
-              />
-              <button v-if="googleQuery" type="button" class="rounded-full px-3 py-1.5 text-xs text-ink-soft hover:bg-ink/5" @click="searchGoogle('')">Ver todo</button>
-              <button type="submit" class="rounded-full bg-sage px-4 py-1.5 text-sm font-medium text-white transition hover:bg-sage/90">Buscar</button>
-            </form>
-          </div>
-        </Transition>
-
-        <!-- Selector de vista -->
-        <div class="absolute top-3 right-3 z-[620] lg:right-auto lg:left-[calc(50%-190px)] lg:-translate-x-1/2">
-          <div class="glass relative grid grid-cols-2 rounded-full p-1 text-xs font-medium sm:text-sm">
-            <span
-              class="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-white shadow-sm transition-transform duration-500 dark:bg-night"
-              :style="{ transform: placeState.mode === 'google' ? 'translateX(100%)' : 'none', transitionTimingFunction: 'var(--ease-soft)' }"
-            />
-            <button
-              type="button"
-              class="relative rounded-full px-3 py-1.5 transition-colors sm:px-4"
-              :class="placeState.mode === 'geo' ? 'text-sage' : 'text-ink-soft dark:text-sand/70'"
-              :aria-pressed="placeState.mode === 'geo'"
-              @click="setMode('geo')"
-            >
-              Tránsito
-            </button>
-            <button
-              type="button"
-              class="relative rounded-full px-3 py-1.5 transition-colors sm:px-4"
-              :class="placeState.mode === 'google' ? 'text-sage' : 'text-ink-soft dark:text-sand/70'"
-              :aria-pressed="placeState.mode === 'google'"
-              @click="setMode('google')"
-            >
-              Google Maps
-            </button>
-          </div>
-        </div>
-
-        <!-- Ficha / lista de negocios -->
-        <Transition name="sheet">
-          <div
-            v-if="sheet && placeState.mode === 'geo'"
-            class="absolute inset-x-2 bottom-2 z-[640] flex max-h-[80%] flex-col justify-end lg:inset-x-auto lg:top-16 lg:bottom-3 lg:left-3 lg:max-h-none lg:w-[380px] lg:justify-start"
-          >
-            <FichaNegocio
-              :view="sheet"
-              :items="areaBusinesses"
-              :selected="selected"
-              :area-center="center"
-              @close="closeSheet"
-              @back="sheet = 'list'"
-              @select="selectBusiness"
-              @move-area="moveAreaTo"
-              @google="openInGoogle"
-            />
-          </div>
-        </Transition>
-
-        <!-- Menú de capas -->
-        <div v-show="placeState.mode === 'geo'" class="absolute top-3 left-3 z-[600]">
+    <!-- HUD superior -->
+    <div class="pointer-events-none absolute inset-x-0 top-0 z-[610] px-3 pt-2 pr-[7.5rem] md:px-4 md:pt-2">
+      <div class="pointer-events-auto max-w-[min(30rem,70vw)]">
+        <h1 class="hud-title text-[clamp(1.15rem,2.5vw,1.85rem)] text-white">
+          ¿Dónde abrir <span class="text-[#00d2ff]">tu negocio</span>?
+        </h1>
+        <p class="mt-1 text-[11px] tracking-wide text-[#00d2ff]/80">
+          Mapa de Morelia ·
+          <span class="font-semibold tabular-nums">{{ osm.pois.length.toLocaleString("es-MX") }}</span>
+          comercios cerca
+        </p>
+      </div>
+      <div class="pointer-events-auto relative mt-2.5 flex flex-wrap items-center gap-2">
+        <div v-show="placeState.mode === 'geo'" class="relative">
           <button
             type="button"
-            class="glass flex items-center gap-2 rounded-full py-2 pr-4 pl-3 text-sm font-medium transition duration-300 hover:-translate-y-0.5"
+            class="glass flex items-center gap-2 py-2 pr-3 pl-2.5 text-xs font-bold tracking-wide uppercase active:scale-[0.97]"
             :aria-expanded="menuOpen"
             aria-controls="layers-menu"
             @click="menuOpen = !menuOpen"
           >
-            <svg viewBox="0 0 24 24" class="h-5 w-5 text-sage" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-              <path d="m12 3 9 5-9 5-9-5 9-5z" />
-              <path d="m3 13 9 5 9-5" class="transition-transform duration-500" :class="menuOpen ? 'translate-y-0.5' : ''" />
-            </svg>
-            Capas
-            <span class="grid h-5 min-w-5 place-items-center rounded-full bg-sage px-1.5 text-[11px] text-white">{{ activeLayers }}</span>
+            Capas del mapa
+            <span class="grid h-5 min-w-5 place-items-center bg-[#e6283a] px-1.5 text-[10px] text-white">{{ activeLayers }}</span>
           </button>
-
           <Transition name="menu-pop">
             <div
               v-if="menuOpen"
               id="layers-menu"
-              class="glass mt-2 max-h-[calc(68svh-5rem)] w-[min(19rem,calc(100vw-3rem))] overflow-y-auto rounded-3xl p-4 lg:max-h-[calc(100svh-14rem)]"
+              class="glass hud-panel absolute top-full left-0 z-[620] mt-2 w-[min(18rem,calc(100vw-5rem))] p-3"
             >
-              <p class="text-xs font-medium tracking-wide text-mute uppercase">Momento del día</p>
-              <div class="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-ink/[0.04] p-1 dark:bg-white/5">
+              <p class="text-[10px] font-bold tracking-[0.14em] text-[#00d2ff] uppercase">Momento del día</p>
+              <div class="relative mt-2 grid grid-cols-4 bg-black/25 p-1">
+                <span
+                  class="pointer-events-none absolute inset-y-1 bg-[#00d2ff] transition-[left] duration-200"
+                  :style="{
+                    width: 'calc((100% - 0.5rem) / 4)',
+                    left: `calc(0.25rem + ${Math.max(0, periods.findIndex((p) => p.id === period))} * ((100% - 0.5rem) / 4))`,
+                    transitionTimingFunction: 'var(--ease-out-strong)',
+                  }"
+                />
                 <button
                   v-for="p in periods"
                   :key="p.id"
                   type="button"
-                  class="rounded-xl py-1.5 text-xs font-medium transition duration-300"
-                  :class="period === p.id ? 'bg-white text-sage shadow-sm dark:bg-night-2' : 'text-ink-soft hover:text-ink dark:text-sand/70'"
+                  class="relative z-10 py-2 text-[10px] font-bold tracking-wide uppercase active:scale-[0.97]"
+                  :class="period === p.id ? 'text-[#051630]' : 'text-[#a8c8e0]'"
                   :title="p.hours"
                   @click="period = p.id"
                 >
                   {{ p.label }}
                 </button>
               </div>
-
-              <div v-for="(group, gi) in layerGroups" :key="group.title" class="mt-5">
-                <p class="text-xs font-medium tracking-wide text-mute uppercase">{{ group.title }}</p>
-                <ul class="mt-2 space-y-1">
+              <div v-for="(group, gi) in layerGroups" :key="group.title" class="mt-4">
+                <p class="text-[10px] font-bold tracking-[0.14em] text-[#00d2ff] uppercase">{{ group.title }}</p>
+                <ul class="mt-1.5 space-y-0.5">
                   <li v-for="(item, i) in group.items" :key="item.key" class="layer-row" :style="{ '--i': gi * 3 + i }">
                     <button
                       type="button"
                       role="switch"
                       :aria-checked="layers[item.key] && !item.disabled"
                       :disabled="item.disabled"
-                      class="flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left transition duration-300 hover:bg-white/70 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/5"
+                      class="flex w-full items-center gap-2 px-1.5 py-2 text-left disabled:opacity-40"
                       @click="layers[item.key] = !layers[item.key]"
                     >
                       <span class="min-w-0 flex-1">
-                        <span class="flex items-center gap-2 text-sm font-medium">
-                          <span v-if="item.swatch" class="h-2 w-6 rounded-full" :class="item.swatch" />
+                        <span class="flex items-center gap-2 text-xs font-semibold">
+                          <span v-if="item.swatch" class="h-1.5 w-5 rounded-full" :class="item.swatch" />
                           {{ item.label }}
                         </span>
-                        <span class="block text-xs text-mute">{{ item.hint }}</span>
+                        <span class="block text-[10px] text-mute">{{ item.hint }}</span>
                       </span>
                       <span class="switch" :class="layers[item.key] && !item.disabled ? 'is-on' : ''"><span /></span>
                     </button>
@@ -448,215 +417,247 @@ function stars(r) {
             </div>
           </Transition>
         </div>
-
-        <!-- Estado del mapa -->
-        <Transition name="fade">
-          <div
-            v-if="mapStatus && placeState.mode === 'geo'"
-            class="pointer-events-none absolute top-16 left-1/2 z-[550] -translate-x-1/2 lg:left-[calc(50%-190px)]"
+        <div class="glass relative grid grid-cols-2 p-1 text-[11px] font-bold tracking-wide uppercase">
+          <span
+            class="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] bg-[#00d2ff] transition-transform duration-200"
+            :style="{ transform: placeState.mode === 'google' ? 'translateX(100%)' : 'none', transitionTimingFunction: 'var(--ease-out-strong)' }"
+          />
+          <button
+            type="button"
+            class="relative px-3 py-2 active:scale-[0.97]"
+            :class="placeState.mode === 'geo' ? 'text-[#051630]' : 'text-[#a8c8e0]'"
+            :aria-pressed="placeState.mode === 'geo'"
+            @click="setMode('geo')"
           >
-            <div class="glass flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium" :class="mapStatus.warn ? 'text-terra' : 'text-ink-soft dark:text-sand/80'">
-              <span v-if="mapStatus.spin" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-sage/30 border-t-sage" />
-              {{ mapStatus.text }}
-            </div>
-          </div>
-        </Transition>
-
-        <!-- Leyenda -->
-        <TransitionGroup
-          v-show="placeState.mode === 'geo' && !sheet"
-          tag="div"
-          name="fade"
-          class="absolute bottom-3 left-3 z-[500] flex flex-col gap-1.5"
-        >
-          <div v-if="layers.pedestrian" key="ped" class="glass flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] text-ink-soft dark:text-sand/80">
-            <span>A pie</span><span class="legend-ped h-2 w-16 rounded-full" /><span>más gente</span>
-          </div>
-          <div v-if="layers.vehicular" key="veh" class="glass flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] text-ink-soft dark:text-sand/80">
-            <span>Autos</span><span class="legend-veh h-2 w-16 rounded-full" /><span>más flujo</span>
-          </div>
-          <div v-if="layers.pois" key="poi" class="glass flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl px-3 py-1.5 text-[11px] text-ink-soft dark:text-sand/80">
-            <span v-for="(g, id) in poiGroups" :key="id" class="flex items-center gap-1">
-              <span class="h-2 w-2 rounded-full" :style="{ background: g.color }" />{{ g.label }}
-            </span>
-          </div>
-        </TransitionGroup>
-
-        <Transition name="fade">
-          <div v-if="!center && placeState.mode === 'geo'" class="pointer-events-none absolute inset-0 z-[400] grid place-items-center lg:pr-[400px]">
-            <div class="glass flex items-center gap-3 rounded-full px-5 py-3 text-sm">
-              <span class="h-3 w-3 animate-breathe rounded-full bg-sage" />
-              Toca el mapa para elegir tu área
-            </div>
-          </div>
-        </Transition>
+            Tránsito
+          </button>
+          <button
+            type="button"
+            class="relative px-3 py-2 active:scale-[0.97]"
+            :class="placeState.mode === 'google' ? 'text-[#051630]' : 'text-[#a8c8e0]'"
+            :aria-pressed="placeState.mode === 'google'"
+            @click="setMode('google')"
+          >
+            Google
+          </button>
+        </div>
       </div>
+    </div>
 
-      <!-- Panel -->
-      <aside
-        class="mt-4 flex flex-col gap-4 lg:absolute lg:top-3 lg:right-3 lg:z-[600] lg:mt-0 lg:max-h-[calc(100%-1.5rem)] lg:w-[380px] lg:overflow-y-auto lg:rounded-[1.6rem] no-scrollbar animate-[fade-up_.8s_.25s_var(--ease-soft)_both]"
+    <Transition name="sheet">
+      <div
+        v-if="sheet && placeState.mode === 'geo'"
+        class="absolute inset-x-2 bottom-[4.5rem] z-[640] flex max-h-[55%] flex-col justify-end md:inset-x-auto md:top-24 md:bottom-3 md:left-3 md:max-h-[calc(100%-7rem)] md:w-[340px] md:justify-start"
       >
-        <div class="card p-5 lg:!bg-white/85 lg:backdrop-blur-xl dark:lg:!bg-night-2/90">
-          <div class="flex items-center gap-3">
-            <span class="step-badge" :class="center ? 'is-done' : ''">1</span>
-            <h2 class="font-semibold">Tu área</h2>
+        <FichaNegocio
+          :view="sheet"
+          :items="areaBusinesses"
+          :selected="selected"
+          :area-center="center"
+          @close="closeSheet"
+          @back="sheet = 'list'"
+          @select="selectBusiness"
+          @move-area="moveAreaTo"
+          @google="openInGoogle"
+        />
+      </div>
+    </Transition>
+
+    <Transition name="fade">
+      <div
+        v-if="mapStatus && placeState.mode === 'geo'"
+        class="pointer-events-none absolute top-[7.25rem] left-1/2 z-[550] -translate-x-1/2 md:left-[42%] md:top-3"
+      >
+        <div class="glass flex items-center gap-2 px-4 py-2 text-xs font-medium" :class="mapStatus.warn ? 'text-[#ff8a7a]' : ''">
+          <span v-if="mapStatus.spin" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#00d2ff]/30 border-t-[#00d2ff]" />
+          {{ mapStatus.text }}
+        </div>
+      </div>
+    </Transition>
+
+    <TransitionGroup
+      v-show="placeState.mode === 'geo' && !sheet"
+      tag="div"
+      name="fade"
+      class="absolute bottom-[4.5rem] left-3 z-[500] flex flex-col gap-1 md:bottom-3 md:left-3"
+    >
+      <div v-if="layers.pedestrian" key="ped" class="glass flex items-center gap-2 px-3 py-1.5 text-[10px]">
+        <span>A pie</span><span class="legend-ped h-2 w-14 rounded-full" /><span>más</span>
+      </div>
+      <div v-if="layers.vehicular" key="veh" class="glass flex items-center gap-2 px-3 py-1.5 text-[10px]">
+        <span>Autos</span><span class="legend-veh h-2 w-14 rounded-full" /><span>más</span>
+      </div>
+    </TransitionGroup>
+
+    <Transition name="fade">
+      <div v-if="!center && placeState.mode === 'geo'" class="pointer-events-none absolute inset-0 z-[400] grid place-items-center md:pr-[23rem]">
+        <div class="glass flex items-center gap-3 px-5 py-3 text-sm">
+          <span class="h-2.5 w-2.5 animate-breathe bg-[#00d2ff]" />
+          Toca el mapa para elegir tu área
+        </div>
+      </div>
+    </Transition>
+
+    <!-- Panel derecho -->
+    <aside class="absolute inset-x-2 bottom-[4.25rem] z-[600] flex max-h-[38%] flex-col gap-2 overflow-y-auto no-scrollbar md:inset-x-auto md:top-[5.5rem] md:right-3 md:bottom-3 md:max-h-[calc(100%-6rem)] md:w-[21.5rem]">
+      <div class="card p-4">
+        <div class="flex items-center gap-2">
+          <span class="step-badge" :class="center ? 'is-done' : ''">1</span>
+          <h2 class="text-sm font-bold tracking-wide uppercase italic">Tu área</h2>
+        </div>
+
+        <Transition name="swap" mode="out-in">
+          <div v-if="!center" key="empty" class="mt-3">
+            <p class="text-xs text-[#a8c8e0]">Toca el mapa o elige zona:</p>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <button v-for="p in quickPlaces" :key="p.label" type="button" class="chip !px-2.5 !py-1.5 text-[10px]" @click="setCenter(p.coords)">
+                {{ p.label }}
+              </button>
+            </div>
           </div>
 
-          <Transition name="swap" mode="out-in">
-            <div v-if="!center" key="empty" class="mt-3">
-              <p class="text-sm text-ink-soft dark:text-sand/70">Toca el mapa, busca una dirección o elige una zona:</p>
-              <div class="mt-3 flex flex-wrap gap-2">
-                <button v-for="p in quickPlaces" :key="p.label" type="button" class="chip !px-3 !py-1.5 text-xs" @click="setCenter(p.coords)">
-                  {{ p.label }}
+          <div v-else-if="!transit" key="loading" class="mt-3 space-y-2">
+            <div class="skeleton h-10 w-24" />
+            <div class="skeleton h-3 w-full" />
+          </div>
+
+          <div v-else key="filled" class="mt-3">
+            <div class="flex items-end justify-between gap-2">
+              <div>
+                <p class="text-[10px] tracking-wide text-mute uppercase">Transitabilidad · {{ now.label }}</p>
+                <p class="text-5xl leading-none font-black tabular-nums italic">
+                  <ContadorAnimado :value="now.combined" :duration="700" />
+                </p>
+                <p class="mt-1 text-xs font-semibold text-[#00d2ff]">{{ transitLabel(now.combined) }}</p>
+              </div>
+              <div class="flex h-16 items-end gap-1" aria-label="Transitabilidad por momento">
+                <button
+                  v-for="p in transit.byPeriod"
+                  :key="p.id"
+                  type="button"
+                  class="flex h-full w-6 flex-col items-center justify-end gap-0.5"
+                  :title="`${p.label}: ${p.combined}`"
+                  @click="period = p.id"
+                >
+                  <span
+                    class="w-full transition-[height,background-color] duration-200"
+                    :class="period === p.id ? 'bg-[#00d2ff]' : 'bg-white/20'"
+                    :style="{ height: `${Math.max(5, p.combined * 0.5)}px`, transitionTimingFunction: 'var(--ease-out-strong)' }"
+                  />
+                  <span class="text-[8px] text-mute">{{ p.label.slice(0, 3) }}</span>
                 </button>
               </div>
             </div>
-
-            <div v-else-if="!transit" key="loading" class="mt-4 space-y-3">
-              <div class="skeleton h-12 w-28" />
-              <div class="skeleton h-4 w-full" />
-              <div class="skeleton h-4 w-2/3" />
-            </div>
-
-            <div v-else key="filled" class="mt-4">
-              <div class="flex items-end justify-between gap-3">
-                <div>
-                  <p class="text-xs text-mute">Transitabilidad · {{ now.label.toLowerCase() }}</p>
-                  <p class="font-serif font-bold tracking-tight text-6xl leading-none">
-                    <ContadorAnimado :value="now.combined" :duration="800" />
-                  </p>
-                  <p class="mt-1 text-sm font-medium text-sage">{{ transitLabel(now.combined) }}</p>
-                </div>
-                <div class="flex h-20 items-end gap-1.5" aria-label="Transitabilidad por momento del día">
-                  <button
-                    v-for="p in transit.byPeriod"
-                    :key="p.id"
-                    type="button"
-                    class="group flex h-full w-7 flex-col items-center justify-end gap-1"
-                    :title="`${p.label} (${p.hours}): ${p.combined}`"
-                    @click="period = p.id"
-                  >
-                    <span
-                      class="w-full rounded-t-lg transition-all duration-700 group-hover:opacity-80"
-                      :class="period === p.id ? 'bg-sage' : 'bg-sand-2 dark:bg-white/15'"
-                      :style="{ height: `${Math.max(6, p.combined * 0.6)}px` }"
-                    />
-                    <span class="text-[10px] text-mute">{{ p.label.slice(0, 3) }}</span>
-                  </button>
-                </div>
+            <div class="mt-3 grid grid-cols-2 gap-1.5">
+              <div class="bg-[#e6283a]/15 px-2.5 py-2">
+                <p class="text-[9px] text-mute uppercase">A pie</p>
+                <p class="text-lg font-bold text-[#ff8a7a] tabular-nums">{{ now.pedestrian }}</p>
               </div>
-
-              <div class="mt-4 grid grid-cols-2 gap-2">
-                <div class="rounded-2xl bg-terra-soft/60 px-3 py-2.5 dark:bg-white/5">
-                  <p class="text-[11px] text-mute">Gente a pie</p>
-                  <p class="text-xl font-semibold tabular-nums text-terra">{{ now.pedestrian }}</p>
-                </div>
-                <div class="rounded-2xl bg-sage-soft px-3 py-2.5 dark:bg-white/5">
-                  <p class="text-[11px] text-mute">Autos</p>
-                  <p class="text-xl font-semibold tabular-nums text-[#6c5eb0]">{{ now.vehicular }}</p>
-                </div>
+              <div class="bg-[#00d2ff]/15 px-2.5 py-2">
+                <p class="text-[9px] text-mute uppercase">Autos</p>
+                <p class="text-lg font-bold text-[#00d2ff] tabular-nums">{{ now.vehicular }}</p>
               </div>
-              <p class="mt-3 text-xs leading-relaxed text-mute">
-                En {{ radius }} m: {{ transit.counts.pois }} comercios y servicios,
-                {{ transit.counts.transport }} {{ transit.counts.transport === 1 ? "parada" : "paradas" }} de transporte y
-                {{ transit.counts.avenuesKm }} km de avenidas.
-              </p>
-              <button
-                type="button"
-                class="group mt-3 flex w-full items-center justify-between rounded-2xl bg-sand/80 px-4 py-2.5 text-sm font-medium transition duration-300 hover:-translate-y-0.5 hover:bg-sand dark:bg-white/5"
-                @click="openList"
-              >
-                <span>Ver negocios del área <span class="text-mute">({{ areaBusinesses.length }})</span></span>
-                <svg viewBox="0 0 24 24" class="h-4 w-4 text-sage transition-transform duration-300 group-hover:translate-x-1" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6" /></svg>
-              </button>
-
-              <label class="mt-4 block text-sm">
-                <span class="flex justify-between text-ink-soft dark:text-sand/70">
-                  <span>Radio del área</span><span class="font-medium tabular-nums">{{ radius }} m</span>
-                </span>
-                <input v-model.number="radius" type="range" min="200" max="1000" step="50" class="mt-2 w-full accent-sage" />
-              </label>
-              <p class="mt-1 text-xs text-mute">Arrastra el pin para mover el área.</p>
             </div>
-          </Transition>
-
-          <form class="mt-4 flex gap-2" @submit.prevent="searchAddress">
-            <label class="sr-only" for="address">Buscar dirección</label>
-            <input id="address" v-model="query" class="field !py-2.5 text-sm" placeholder="Buscar dirección o coordenadas" />
-            <button type="submit" class="btn-ghost !px-4 !py-2.5 text-sm" :disabled="searching" aria-label="Buscar">
-              <span v-if="searching" class="h-4 w-4 animate-spin rounded-full border-2 border-sage/30 border-t-sage" />
-              <span v-else>Ir</span>
+            <button type="button" class="chip mt-2 w-full !justify-between !px-3 !py-2 text-[10px]" @click="openList">
+              <span>Negocios ({{ areaBusinesses.length }})</span>
+              <span>→</span>
             </button>
-          </form>
-        </div>
-
-        <div class="card p-5 lg:!bg-white/85 lg:backdrop-blur-xl dark:lg:!bg-night-2/90">
-          <div class="flex items-center gap-3">
-            <span class="step-badge" :class="concept.trim() ? 'is-done' : ''">2</span>
-            <h2 class="font-semibold">Tu concepto</h2>
+            <label class="mt-3 block text-[11px]">
+              <span class="flex justify-between text-mute">
+                <span>Radio</span><span class="tabular-nums">{{ radius }} m</span>
+              </span>
+              <input v-model.number="radius" type="range" min="200" max="1000" step="50" class="mt-1 w-full accent-[#00d2ff]" />
+            </label>
           </div>
-          <label class="sr-only" for="concept">¿Qué negocio quieres abrir?</label>
-          <input id="concept" v-model="concept" class="field mt-3 !py-3" placeholder="¿Qué negocio quieres abrir?" @keydown.enter.prevent="analyze" />
-          <div class="mt-3 flex flex-wrap gap-1.5">
-            <button
-              v-for="idea in conceptIdeas"
-              :key="idea"
-              type="button"
-              class="chip !px-3 !py-1.5 text-xs"
-              :class="concept === idea ? 'chip-active' : ''"
-              @click="concept = idea"
+        </Transition>
+
+        <form class="mt-3 flex gap-1.5" @submit.prevent="searchAddress">
+          <input id="address" v-model="query" class="field !py-2 text-xs" placeholder="Buscar dirección…" />
+          <button type="submit" class="btn-ghost !px-3 !py-2 text-xs" :disabled="searching">Ir</button>
+        </form>
+      </div>
+
+      <div class="card p-4">
+        <div class="flex items-center gap-2">
+          <span class="step-badge" :class="concept.trim() ? 'is-done' : ''">2</span>
+          <h2 class="text-sm font-bold tracking-wide uppercase italic">Tu concepto</h2>
+        </div>
+        <input id="concept" v-model="concept" class="field mt-3 !py-2.5 text-sm" placeholder="¿Qué negocio abrir?" @keydown.enter.prevent="analyze" />
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <button
+            v-for="idea in conceptIdeas"
+            :key="idea"
+            type="button"
+            class="chip !px-2.5 !py-1.5 text-[10px]"
+            :class="concept === idea ? 'chip-active' : ''"
+            @click="concept = idea"
+          >
+            {{ idea }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="btn-primary mt-3 w-full !py-3 text-sm"
+          :disabled="!canAnalyze"
+          :class="!canAnalyze ? 'opacity-40 !shadow-none' : 'analyze-glow'"
+          @click="analyze"
+        >
+          {{ stale ? "Actualizar" : "Analizar zona" }}
+        </button>
+        <Transition name="swap">
+          <ul v-if="status === 'loading'" class="mt-3 space-y-1.5" aria-live="polite">
+            <li
+              v-for="(s, i) in loadingSteps"
+              :key="s"
+              class="flex items-center gap-2 text-[11px]"
+              :class="i <= loadingStep ? 'opacity-100' : 'opacity-35'"
             >
-              {{ idea }}
-            </button>
-          </div>
+              <span class="h-1.5 w-1.5 rounded-full" :class="i <= loadingStep ? 'bg-[#00d2ff]' : 'bg-white/30'" />
+              {{ s }}
+            </li>
+          </ul>
+        </Transition>
+        <p v-if="error" class="mt-2 text-xs text-[#ff8a7a]" role="alert">{{ error }}</p>
+        <button
+          v-if="status === 'done' && !stale"
+          type="button"
+          class="mt-2 w-full text-center text-[11px] text-[#00d2ff] underline-offset-2 hover:underline"
+          @click="showResults = true"
+        >
+          Ver recomendación →
+        </button>
+      </div>
+    </aside>
 
-          <button
-            type="button"
-            class="btn-primary mt-5 w-full"
-            :disabled="!canAnalyze"
-            :class="!canAnalyze ? 'opacity-50 hover:!translate-y-0' : ''"
-            @click="analyze"
-          >
-            {{ stale ? "Actualizar análisis" : "Analizar" }}
-          </button>
-
-          <Transition name="swap">
-            <ul v-if="status === 'loading'" class="mt-4 space-y-2" aria-live="polite">
-              <li
-                v-for="(s, i) in loadingSteps"
-                :key="s"
-                class="flex items-center gap-3 text-sm transition duration-500"
-                :class="i <= loadingStep ? 'opacity-100' : 'opacity-35'"
-              >
-                <span class="grid h-5 w-5 place-items-center rounded-full" :class="i < loadingStep ? 'bg-sage text-white' : 'bg-sage-soft'">
-                  <svg v-if="i < loadingStep" viewBox="0 0 24 24" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 5 5 9-10" /></svg>
-                  <span v-else-if="i === loadingStep" class="h-2 w-2 animate-ping rounded-full bg-sage" />
-                </span>
-                {{ s }}
-              </li>
-            </ul>
-          </Transition>
-          <p v-if="error" class="mt-4 rounded-xl bg-terra-soft px-4 py-3 text-sm text-terra" role="alert">{{ error }}</p>
-          <button
-            v-if="status === 'done' && !stale"
-            type="button"
-            class="mt-3 w-full text-center text-sm text-sage underline-offset-4 hover:underline"
-            @click="resultsRef?.scrollIntoView({ behavior: 'smooth' })"
-          >
-            Ver recomendación ↓
-          </button>
-        </div>
-      </aside>
-    </div>
-
-    <!-- Resultados -->
-    <div ref="resultsRef" class="mx-auto max-w-6xl scroll-mt-6">
-      <Transition name="results">
-        <div v-if="status === 'done' && result" :key="analyzedKey" class="mt-10">
-          <div class="flex flex-wrap items-center justify-between gap-3">
+    <!-- Resultados como overlay a pantalla completa del stage -->
+    <Transition name="fade">
+      <div
+        v-if="showResults && status === 'done' && result"
+        ref="resultsRef"
+        class="results-overlay px-4 py-6 md:px-8"
+      >
+        <div class="mx-auto max-w-5xl">
+          <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
             <h2 class="title text-3xl sm:text-4xl">Tu recomendación</h2>
-            <span class="rounded-full px-3 py-1 text-xs" :class="result.source === 'google' ? 'bg-sage-soft text-sage' : 'bg-amber-soft text-amber'">
-              {{ result.source === "google" ? "Negocios reales de Google" : "Negocios de demostración" }}
+            <button type="button" class="btn-ghost !px-4 !py-2 text-xs" @click="showResults = false">Cerrar</button>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span class="sr-only">fuente</span>
+            <span
+              class="rounded-full px-3 py-1 text-xs"
+              :class="{
+                'bg-sage-soft text-sage': result.source === 'google',
+                'bg-[#1a3a6e]/20 text-[#4db8ff]': result.source === 'osm',
+                'bg-amber-soft text-amber': result.source === 'demo',
+              }"
+            >
+              {{
+                result.source === "google"
+                  ? "Google Places + OSM Morelia"
+                  : result.source === "osm"
+                    ? "OpenStreetMap · Morelia"
+                    : "Negocios de demostración"
+              }}
             </span>
           </div>
           <p v-if="stale" class="mt-3 rounded-xl bg-amber-soft px-4 py-2.5 text-sm text-amber">
@@ -692,6 +693,8 @@ function stars(r) {
                 </li>
               </ul>
             </article>
+
+            <PanelVentas v-if="result.rec.sales" v-reveal="80" class="lg:col-span-12" :sales="result.rec.sales" />
 
             <article v-reveal="100" class="card p-7 lg:col-span-7">
               <h3 class="text-lg font-semibold">Cómo se calculó</h3>
@@ -831,9 +834,9 @@ function stars(r) {
             Demanda de delivery: estimada por zona (Rappi y Uber Eats no ofrecen API pública).
           </p>
         </div>
-      </Transition>
-    </div>
-  </section>
+      </div>
+    </Transition>
+  </div>
 </template>
 
 <style scoped>
@@ -847,17 +850,36 @@ function stars(r) {
   font-weight: 600;
   background: var(--color-sage-soft);
   color: var(--color-sage);
-  transition: all 0.5s var(--ease-soft);
+  transition:
+    opacity 0.25s var(--ease-out-strong),
+    transform 0.25s var(--ease-out-strong);
 }
 .step-badge.is-done {
   background: var(--color-sage);
   color: #fff;
 }
 .legend-ped {
-  background: linear-gradient(90deg, #f7e2dc, #efae9f, #dd7a66, #c0503f);
+  background: linear-gradient(90deg, #ffd4c4, #f09a78, #e05a3c, #b8321a);
 }
 .legend-veh {
-  background: linear-gradient(90deg, #e3dff3, #a89ed6, #6c5eb0, #3a3172);
+  background: linear-gradient(90deg, #9ec9d4, #4a9aaa, #1f6f82, #0c3d4a);
+}
+.analyze-glow {
+  animation: analyze-pulse 2.4s var(--ease-soft) infinite;
+}
+@keyframes analyze-pulse {
+  0%,
+  100% {
+    box-shadow: 0 10px 28px -12px rgb(37 111 130 / 0.75);
+  }
+  50% {
+    box-shadow: 0 14px 36px -10px rgb(37 111 130 / 0.95);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .analyze-glow {
+    animation: none;
+  }
 }
 .switch {
   position: relative;
@@ -880,7 +902,7 @@ function stars(r) {
   transition: transform 0.35s var(--ease-soft);
 }
 .switch.is-on {
-  background: var(--color-sage);
+  background: #00d2ff;
 }
 .switch.is-on > span {
   transform: translateX(0.95rem);
@@ -931,7 +953,9 @@ function stars(r) {
 }
 .swap-enter-active,
 .swap-leave-active {
-  transition: all 0.35s var(--ease-soft);
+  transition:
+    opacity 0.22s var(--ease-out-strong),
+    transform 0.22s var(--ease-out-strong);
 }
 .swap-enter-from {
   opacity: 0;
@@ -959,10 +983,12 @@ function stars(r) {
   }
 }
 .results-enter-active {
-  transition: all 0.7s var(--ease-soft);
+  transition:
+    opacity 0.28s var(--ease-out-strong),
+    transform 0.28s var(--ease-out-strong);
 }
 .results-enter-from {
   opacity: 0;
-  transform: translateY(24px);
+  transform: translateY(14px);
 }
 </style>

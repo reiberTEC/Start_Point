@@ -32,26 +32,90 @@ export function deliveryDemand(zone, categoryId) {
   return all.reduce((a, s) => a + s.demand, 0) / all.length;
 }
 
-export async function findSimilarBusinesses({ concept, center, radius }) {
+/** Negocios OSM de Morelia cuyo nombre/giro encaja con el concepto (cobertura local razonable). */
+export function osmSimilarPlaces(osmPois, { concept, center, radius }) {
+  if (!osmPois?.length || !center) return [];
+  const cat = matchCategory(concept);
+  const words = concept
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .split(/[^a-z0-9áéíóúüñ]+/i)
+    .filter((w) => w.length >= 3);
+  const keys = cat ? categoryKeywords[cat.id] || [] : [];
+
+  const out = [];
+  for (const p of osmPois) {
+    if (!p.name || p.group === "transport") continue;
+    const distanceM = Math.round(haversineKm(center, [p.lat, p.lng]) * 1000);
+    if (distanceM > radius * 2) continue;
+    const hay = `${p.name} ${p.kind || ""} ${p.group || ""}`.toLowerCase();
+    const hit =
+      (cat && p.group === "food" && cat.id !== "farmacias" && cat.id !== "papelerias" && cat.id !== "ropa" && keys.some((k) => hay.includes(k))) ||
+      (cat?.id === "farmacias" && (hay.includes("farmac") || p.kind === "pharmacy")) ||
+      (cat?.id === "papelerias" && (hay.includes("papel") || hay.includes("copias") || p.kind === "stationery")) ||
+      (cat?.id === "ropa" && (hay.includes("ropa") || hay.includes("zapat") || p.kind === "clothes" || p.kind === "shoes")) ||
+      (!cat && words.some((w) => hay.includes(w))) ||
+      (cat && !keys.length && p.group === "shop");
+    if (!hit) continue;
+    out.push({
+      id: `osm-${p.id}`,
+      name: p.name,
+      lat: p.lat,
+      lng: p.lng,
+      rating: null,
+      ratingCount: 0,
+      distanceM,
+      group: p.group,
+      type: p.kind || p.group,
+      source: "osm",
+      closed: false,
+    });
+  }
+  return out.sort((a, b) => a.distanceM - b.distanceM);
+}
+
+export async function findSimilarBusinesses({ concept, center, radius, osmPois = [] }) {
   const category = matchCategory(concept);
   const nearest = nearestZone(center);
   let source = "demo";
   let warning = "";
   let places;
 
+  const fromOsm = osmSimilarPlaces(osmPois, { concept, center, radius });
+
   if (hasGoogleKey) {
     try {
       places = await searchPlacesByConcept(concept, center, radius * 2);
       source = "google";
+      // Complementa con OSM Morelia para no perder locales bien mapeados en la ciudad.
+      const seen = new Set(places.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`));
+      for (const o of fromOsm) {
+        const k = `${o.lat.toFixed(4)},${o.lng.toFixed(4)}`;
+        if (!seen.has(k)) {
+          places.push(o);
+          seen.add(k);
+        }
+      }
     } catch (e) {
-      warning = "No pudimos consultar Google Places; mostramos datos de demostración.";
+      warning = "No pudimos consultar Google Places; usamos OpenStreetMap de Morelia.";
       console.warn(e);
     }
   }
-  if (!places) places = demoPlaces({ concept, center, radius, category, nearest });
+
+  if (!places) {
+    if (fromOsm.length) {
+      places = fromOsm;
+      source = "osm";
+    } else {
+      places = demoPlaces({ concept, center, radius, category, nearest });
+      source = "demo";
+      warning = warning || "Sin coincidencias OSM cercanas; mostramos una muestra de demostración.";
+    }
+  }
 
   places = places
-    .map((p) => ({ ...p, distanceM: Math.round(haversineKm(center, [p.lat, p.lng]) * 1000) }))
+    .map((p) => ({ ...p, distanceM: p.distanceM ?? Math.round(haversineKm(center, [p.lat, p.lng]) * 1000) }))
     .filter((p) => p.distanceM <= radius * 2)
     .sort((a, b) => a.distanceM - b.distanceM);
 

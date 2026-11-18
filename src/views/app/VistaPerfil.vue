@@ -21,71 +21,88 @@ function signOut() {
 </script>
 
 <template>
-  <section class="mx-auto max-w-3xl px-5 pt-6 md:px-8">
-    <h1 class="title text-4xl sm:text-5xl">Menú</h1>
+  <div class="app-fill app-scroll">
+    <div class="mx-auto max-w-3xl">
+      <p class="p3-hint">Tu cuenta</p>
+      <h1 class="hud-title mt-1 text-[clamp(1.75rem,4vw,2.85rem)] text-white">
+        Ajustes <span class="text-[#00d2ff]">personales</span>
+      </h1>
+      <p class="mt-2 text-sm text-[#a8c8e0]">Preferencias, importancia del índice y sesión.</p>
 
-    <div class="card mt-8 flex items-center gap-5 p-6">
-      <span class="grid h-16 w-16 place-items-center rounded-full bg-sage-soft font-serif font-bold text-3xl text-sage">
-        {{ user?.name?.charAt(0)?.toUpperCase() }}
-      </span>
-      <div>
-        <p class="text-lg font-semibold">{{ user?.name }}</p>
-        <p class="text-sm text-mute">{{ user?.email }}</p>
-      </div>
-    </div>
-
-    <div class="card mt-5 divide-y divide-ink/[0.06] dark:divide-white/[0.06]">
-      <div class="flex items-center justify-between p-6">
-        <div>
-          <p class="font-medium">Modo oscuro</p>
-          <p class="text-sm text-mute">Tonos suaves para la noche.</p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          :aria-checked="dark"
-          aria-label="Modo oscuro"
-          class="relative h-8 w-14 rounded-full transition-colors duration-300"
-          :class="dark ? 'bg-sage' : 'bg-ink/15'"
-          @click="dark = !dark"
-        >
-          <span
-            class="absolute top-1 left-1 h-6 w-6 rounded-full bg-white shadow transition-transform duration-500 ease-[var(--ease-soft)]"
-            :class="dark ? 'translate-x-6' : ''"
-          />
-        </button>
-      </div>
-
-      <div class="p-6">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="font-medium">¿Qué es más importante para ti?</p>
-            <p class="text-sm text-mute">Ajusta cómo se calcula el índice.</p>
-          </div>
-          <button type="button" class="text-sm text-sage hover:underline" @click="resetWeights">Restablecer</button>
-        </div>
-        <div class="mt-6 space-y-5">
-          <label v-for="(meta, key) in weightLabels" :key="key" class="block">
-            <span class="flex justify-between text-sm">
-              <span>{{ meta.label }} <span class="text-mute">· {{ meta.hint }}</span></span>
-              <span class="tabular-nums text-mute">{{ Math.round(weights[key] * 100) }}</span>
-            </span>
-            <input v-model.number="weights[key]" type="range" min="0" max="0.6" step="0.05" class="mt-2 w-full accent-[#6a5aa8]" />
-          </label>
-        </div>
-      </div>
-
-      <RouterLink to="/" class="flex items-center justify-between p-6 transition hover:bg-sand/50 dark:hover:bg-white/5">
-        <span>
-          <span class="block font-medium">Acerca del proyecto</span>
-          <span class="text-sm text-mute">Start Point · ITM · FPiT 2026</span>
+      <div class="p3-panel mt-6 flex items-center gap-4 p-5">
+        <span class="grid h-14 w-14 place-items-center bg-[#e6283a] text-2xl font-black italic text-white shadow-[0_0_18px_rgb(230_40_58_/_0.45)]">
+          {{ user?.name?.charAt(0)?.toUpperCase() }}
         </span>
-        <span aria-hidden="true">→</span>
-      </RouterLink>
-    </div>
+        <div>
+          <p class="text-lg font-bold uppercase italic">{{ user?.name }}</p>
+          <p class="text-sm text-mute">{{ user?.email }}</p>
+        </div>
+      </div>
 
-    <button type="button" class="btn-ghost mt-6 w-full !border-terra/30 !text-terra hover:!bg-terra-soft" @click="signOut">
-      Cerrar sesión
-    </button>
-  </section>
+      <div class="p3-panel mt-4 divide-y divide-[#00d2ff]/15">
+        <div class="flex items-center justify-between p-5">
+          <div>
+            <p class="text-sm font-bold uppercase italic">Modo oscuro</p>
+            <p class="text-xs text-mute">Tonos suaves para la noche.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="dark"
+            aria-label="Modo oscuro"
+            class="relative h-7 w-12 bg-black/40 transition-colors duration-300"
+            :class="dark ? '!bg-[#00d2ff]' : ''"
+            @click="dark = !dark"
+          >
+            <span
+              class="absolute top-0.5 left-0.5 h-6 w-6 bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              :class="dark ? 'translate-x-5' : ''"
+            />
+          </button>
+        </div>
+
+        <div class="p-5">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <p class="text-sm font-bold uppercase italic">¿Qué es más importante?</p>
+              <p class="text-xs text-mute">Ajusta cómo se calcula el índice.</p>
+            </div>
+            <button type="button" class="text-[11px] font-bold uppercase text-[#00d2ff] hover:underline" @click="resetWeights">
+              Restablecer
+            </button>
+          </div>
+          <div class="mt-5 space-y-4">
+            <label v-for="(meta, key) in weightLabels" :key="key" class="block">
+              <span class="flex justify-between text-xs">
+                <span>{{ meta.label }} <span class="text-mute">· {{ meta.hint }}</span></span>
+                <span class="tabular-nums text-[#00d2ff]">{{ Math.round(weights[key] * 100) }}</span>
+              </span>
+              <input v-model.number="weights[key]" type="range" min="0" max="0.6" step="0.05" class="mt-2 w-full accent-[#00d2ff]" />
+            </label>
+          </div>
+        </div>
+
+        <div class="p-5">
+          <p class="text-sm font-bold uppercase italic">Definición de terminado (DoD)</p>
+          <ul class="mt-3 space-y-2 text-xs text-[#a8c8e0]">
+            <li>Build y flujo Lugar usable (área → concepto → IVC + ventas).</li>
+            <li>Evaluación: SUS ≥ 68 y utilidad ≥ 75 % (n = 10–15).</li>
+            <li>Ventas estimadas: escenarios + equilibrio; MAPE ≤ 25 % cuando haya datos reales.</li>
+          </ul>
+        </div>
+
+        <RouterLink to="/" class="flex items-center justify-between p-5 transition hover:bg-[#00d2ff]/08">
+          <span>
+            <span class="block text-sm font-bold uppercase italic">Acerca del proyecto</span>
+            <span class="text-xs text-mute">Start Point · ITM · FPiT 2026</span>
+          </span>
+          <span aria-hidden="true" class="text-[#00d2ff]">→</span>
+        </RouterLink>
+      </div>
+
+      <button type="button" class="btn-ghost mt-5 w-full !border-[#e6283a]/40 !text-[#ff8a7a]" @click="signOut">
+        Cerrar sesión
+      </button>
+    </div>
+  </div>
 </template>

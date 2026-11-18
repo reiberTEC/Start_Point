@@ -11,6 +11,7 @@
     "data:osm": "node scripts/fetch-osm.mjs"
   },
   "dependencies": {
+    "esbuild": "^0.28.2",
     "leaflet": "^1.9.4",
     "leaflet.heat": "^0.2.0",
     "vue": "^3.5.13",

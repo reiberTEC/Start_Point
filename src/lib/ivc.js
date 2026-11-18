@@ -46,9 +46,9 @@ export function computeIVC(zone, categoryId, weights = DEFAULT_WEIGHTS) {
 }
 
 export function levelFor(score) {
-  if (score >= 72) return { id: "alta", label: "Buena oportunidad", color: "#6a5aa8", soft: "#ebe7f6" };
-  if (score >= 58) return { id: "media", label: "Oportunidad moderada", color: "#a8741f", soft: "#f5e8cd" };
-  return { id: "baja", label: "Zona muy competida", color: "#b5574b", soft: "#f7e1dc" };
+  if (score >= 72) return { id: "alta", label: "Buena oportunidad", color: "#256f82", soft: "#c5d8de" };
+  if (score >= 58) return { id: "media", label: "Oportunidad moderada", color: "#3d3830", soft: "#c4bfb6" };
+  return { id: "baja", label: "Zona muy competida", color: "#6b3a32", soft: "#e0d0cc" };
 }
 
 export function rankZonesForCategory(categoryId, weights) {

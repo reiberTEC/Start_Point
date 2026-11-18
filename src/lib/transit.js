@@ -29,29 +29,139 @@ const REF_VEH = 3.5;
 const FOOT_FACTOR = 25;
 
 export const poiGroups = {
-  food: { label: "Comida y bebida", color: "#b5574b" },
-  shop: { label: "Tiendas", color: "#a8741f" },
-  work: { label: "Escuelas, oficinas y salud", color: "#3e7c6b" },
-  transport: { label: "Paradas de transporte", color: "#4a6aa5" },
-  leisure: { label: "Cultura y turismo", color: "#6a5aa8" },
+  food: { label: "Comida y bebida", color: "#d4523e" },
+  shop: { label: "Tiendas", color: "#c48a1a" },
+  work: { label: "Escuelas, oficinas y salud", color: "#2f8f78" },
+  transport: { label: "Paradas de transporte", color: "#256f82" },
+  leisure: { label: "Cultura y turismo", color: "#5b4d9a" },
 };
 
+/** @deprecated El peatonal ya no usa heat; se mantiene por si algo externo lo importa. */
 export function pedestrianHeat(data, period) {
-  const pts = data.pois.map((p) => [p.lat, p.lng, POI_WEIGHT[p.group] * Math.min(p.weight ?? 1, 2.5) * RHYTHM[p.group][period]]);
-  for (const r of data.roads) {
-    // Las aceras de las avenidas también llevan gente a pie, aunque menos que las calles peatonales.
-    const w = r.vehicular ? r.w * 0.12 : r.w * 0.5;
-    pts.push([r.lat, r.lng, w * RHYTHM.foot[period]]);
-  }
-  return pts;
+  return data.pois.map((p) => [
+    p.lat,
+    p.lng,
+    POI_WEIGHT[p.group] * Math.min(p.weight ?? 1, 2.5) * RHYTHM[p.group][period],
+  ]);
 }
 
+/** Nodos de actividad peatonal (puntos discretos, no manchas). */
+export function pedestrianNodes(data, period) {
+  return data.pois
+    .filter((p) => p.group === "food" || p.group === "shop" || p.group === "transport" || p.group === "leisure")
+    .map((p) => ({
+      lat: p.lat,
+      lng: p.lng,
+      intensity: Math.min(
+        1.2,
+        POI_WEIGHT[p.group] * Math.min(p.weight ?? 1, 2.2) * RHYTHM[p.group][period] * 0.55,
+      ),
+    }))
+    .filter((n) => n.intensity >= 0.2);
+}
+
+/** @deprecated Prefer vehicularFlows. */
 export function vehicularHeat(data, period) {
   const pts = [];
   for (const r of data.roads) {
     if (r.vehicular) pts.push([r.lat, r.lng, r.w * RHYTHM.road[period]]);
   }
   return pts;
+}
+
+function groupRoadFlows(roads, pick, rhythmKey, period) {
+  const byId = new Map();
+  for (const r of roads) {
+    if (!pick(r)) continue;
+    const intensity = Math.min(1.35, r.w * RHYTHM[rhythmKey][period] * (r.vehicular ? 1 : 0.85));
+    let g = byId.get(r.id);
+    if (!g) {
+      g = { id: r.id, coords: [], intensity: 0 };
+      byId.set(r.id, g);
+    }
+    g.coords.push([r.lat, r.lng]);
+    if (intensity > g.intensity) g.intensity = intensity;
+  }
+  return [...byId.values()].filter((g) => g.coords.length >= 2);
+}
+
+/** Corredores peatonales (mismo lenguaje visual que autos: líneas sobre la calle). */
+export function pedestrianFlows(data, period) {
+  const byId = new Map();
+  for (const r of data.roads) {
+    let base = 0;
+    if (!r.vehicular) base = Math.max(0.35, r.w) * 1.05;
+    else if (r.w >= 0.25) base = r.w * 0.55;
+    else continue;
+    const intensity = Math.min(1.35, base * RHYTHM.foot[period]);
+    let g = byId.get(`ped-${r.id}`);
+    if (!g) {
+      g = { id: `ped-${r.id}`, coords: [], intensity: 0 };
+      byId.set(`ped-${r.id}`, g);
+    }
+    g.coords.push([r.lat, r.lng]);
+    if (intensity > g.intensity) g.intensity = intensity;
+  }
+  return [...byId.values()].filter((g) => g.coords.length >= 2);
+}
+
+/** Corredores vehiculares alineados a la red vial. */
+export function vehicularFlows(data, period) {
+  return groupRoadFlows(data.roads, (r) => r.vehicular, "road", period);
+}
+
+/** Color y grosor para un corredor 0–1.35. */
+export function flowStyle(intensity, kind) {
+  const t = Math.max(0, Math.min(1, intensity / 1.2));
+  if (kind === "veh") {
+    const stops = [
+      [0.15, "#9ec9d4"],
+      [0.4, "#4a9aaa"],
+      [0.7, "#1f6f82"],
+      [1, "#0c3d4a"],
+    ];
+    return {
+      color: ramp(stops, t),
+      weight: 2.2 + t * 7,
+      opacity: 0.4 + t * 0.5,
+    };
+  }
+  const stops = [
+    [0.15, "#f6b89a"],
+    [0.4, "#e87a52"],
+    [0.7, "#d4452a"],
+    [1, "#9a2414"],
+  ];
+  return {
+    color: ramp(stops, t),
+    weight: 2.4 + t * 6.5,
+    opacity: 0.45 + t * 0.48,
+  };
+}
+
+function ramp(stops, t) {
+  let i = 0;
+  while (i < stops.length - 1 && t > stops[i + 1][0]) i++;
+  if (i === stops.length - 1) return stops[i][1];
+  const [t0, c0] = stops[i];
+  const [t1, c1] = stops[i + 1];
+  const u = (t - t0) / (t1 - t0 || 1);
+  return mixHex(c0, c1, u);
+}
+
+function mixHex(a, b, u) {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ar = (pa >> 16) & 255,
+    ag = (pa >> 8) & 255,
+    ab = pa & 255;
+  const br = (pb >> 16) & 255,
+    bg = (pb >> 8) & 255,
+    bb = pb & 255;
+  const r = Math.round(ar + (br - ar) * u);
+  const g = Math.round(ag + (bg - ag) * u);
+  const bl = Math.round(ab + (bb - ab) * u);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
 }
 
 function distM(lat1, lng1, lat2, lng2) {

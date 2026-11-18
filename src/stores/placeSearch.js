@@ -12,10 +12,10 @@ const defaults = {
   mode: "geo",
   layers: {
     pedestrian: true,
-    vehicular: false,
+    vehicular: true,
     live: false,
     pois: true,
-    zones: false,
+    zones: true,
     competitors: true,
     spot: true,
   },

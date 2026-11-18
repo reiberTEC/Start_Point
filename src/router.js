@@ -9,8 +9,8 @@ const routes = [
     component: () => import("@/views/app/MarcoApp.vue"),
     meta: { requiresAuth: true },
     children: [
-      { path: "", redirect: { name: "map" } },
-      { path: "mapa", name: "map", component: () => import("@/views/app/VistaMapa.vue") },
+      { path: "", redirect: { name: "place" } },
+      { path: "mapa", redirect: { name: "place" } },
       { path: "lugar", name: "place", component: () => import("@/views/app/VistaLugar.vue") },
       { path: "comida", name: "food", component: () => import("@/views/app/VistaComida.vue") },
       { path: "perfil", name: "profile", component: () => import("@/views/app/VistaPerfil.vue") },

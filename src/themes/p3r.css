@@ -1,0 +1,445 @@
+/* Persona 3 Reload · sistema visual global bajo .env-p3r */
+
+.env-p3r {
+  --p3-void: #02060d;
+  --p3-deep: #051630;
+  --p3-navy: #0a244d;
+  --p3-mid: #123a6e;
+  --p3-cyan: #00d2ff;
+  --p3-blue: #1e90ff;
+  --p3-ice: #ffffff;
+  --p3-mist: #a8c8e0;
+  --p3-red: #e6283a;
+  --p3-glass: rgb(5 22 48 / 0.78);
+  --p3-font-display: "Barlow Condensed", "Exo 2", ui-sans-serif, system-ui, sans-serif;
+  --p3-font-body: "Libre Franklin", ui-sans-serif, system-ui, sans-serif;
+  --ease-p3: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --color-cream: #0a244d;
+  --color-sand: #123a6e;
+  --color-sand-2: #1a4a82;
+  --color-ink: #ffffff;
+  --color-ink-soft: #a8c8e0;
+  --color-mute: #6a8aaa;
+  --color-sage: #00d2ff;
+  --color-sage-soft: rgb(0 210 255 / 0.18);
+  --color-terra: #e6283a;
+  --color-terra-soft: rgb(230 40 58 / 0.2);
+  --color-amber: #ffb020;
+  --color-amber-soft: rgb(255 176 32 / 0.18);
+  --color-night: #02060d;
+  --color-night-2: #051630;
+  --font-sans: var(--p3-font-body);
+  --font-serif: var(--p3-font-display);
+  color: var(--p3-ice);
+  background: var(--p3-deep);
+  font-family: var(--p3-font-body);
+}
+
+.env-p3r::before {
+  content: "";
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 70% 45% at 18% 28%, rgb(0 210 255 / 0.14), transparent 55%),
+    radial-gradient(ellipse 55% 40% at 82% 72%, rgb(30 144 255 / 0.16), transparent 50%),
+    radial-gradient(ellipse 40% 30% at 50% 100%, rgb(5 22 48 / 0.9), transparent 60%),
+    linear-gradient(145deg, #02060d 0%, #051630 42%, #0a244d 100%);
+}
+
+/* Scanlines + reflejo acuático */
+.env-p3r::after {
+  content: "";
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.35;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgb(0 0 0 / 0.12) 2px,
+      rgb(0 0 0 / 0.12) 3px
+    ),
+    linear-gradient(180deg, rgb(0 210 255 / 0.03), transparent 40%, rgb(30 144 255 / 0.04));
+  mix-blend-mode: soft-light;
+}
+
+.env-p3r > * {
+  position: relative;
+  z-index: 2;
+}
+
+.env-p3r .lugar-stage,
+.env-p3r .app-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #051630;
+}
+
+.env-p3r .app-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(0 210 255 / 0.4) transparent;
+  padding: 3.25rem 1.25rem 1.5rem;
+}
+
+@media (max-width: 767px) {
+  .env-p3r .app-scroll {
+    padding: 3rem 1rem 1.25rem;
+  }
+}
+
+.env-p3r .lugar-stage .map-plane,
+.env-p3r .app-fill .map-plane {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.env-p3r .lugar-stage .map-plane > div,
+.env-p3r .lugar-stage .leaflet-container,
+.env-p3r .app-fill .map-plane > div,
+.env-p3r .app-fill .map-plane .leaflet-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.env-p3r .results-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 700;
+  overflow-y: auto;
+  background: rgb(2 6 13 / 0.92);
+  backdrop-filter: blur(12px);
+}
+
+.env-p3r .hud-title,
+.env-p3r .p3-display {
+  font-family: var(--p3-font-display);
+  font-weight: 800;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  line-height: 0.92;
+  transform: skewX(-6deg);
+}
+
+.env-p3r .hud-title {
+  text-shadow: 0 2px 18px rgb(0 20 60 / 0.85);
+}
+
+.env-p3r .hud-panel {
+  max-height: calc(100svh - 5.5rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(0 210 255 / 0.35) transparent;
+}
+
+/* Nav lateral */
+.env-p3r .p3-nav {
+  background: linear-gradient(180deg, rgb(10 36 77 / 0.95), rgb(2 6 13 / 0.97));
+  border: 1px solid rgb(0 210 255 / 0.22);
+  border-left: none;
+  box-shadow:
+    8px 0 32px rgb(0 0 0 / 0.55),
+    inset 0 1px 0 rgb(255 255 255 / 0.05);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+@media (min-width: 768px) {
+  .env-p3r .p3-nav {
+    clip-path: polygon(0 0, 100% 0, 88% 100%, 0 100%);
+  }
+}
+
+.env-p3r .p3-nav-link {
+  position: relative;
+  font-family: var(--p3-font-display);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transform: skewX(-8deg);
+  color: rgb(168 200 230 / 0.55);
+  transition:
+    color 0.28s var(--ease-p3),
+    transform 0.28s var(--ease-p3),
+    text-shadow 0.28s var(--ease-p3);
+}
+
+.env-p3r .p3-nav-link::before {
+  content: "";
+  position: absolute;
+  inset: 12% -12% 12% -28%;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 0%, rgb(0 210 255 / 0.85) 35%, rgb(30 144 255 / 0.7) 100%);
+  clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%);
+  transform: translateX(-110%) skewX(-8deg);
+  opacity: 0;
+  transition:
+    transform 0.35s var(--ease-p3),
+    opacity 0.25s var(--ease-p3);
+}
+
+.env-p3r .p3-nav-link:hover {
+  color: var(--p3-ice);
+  transform: skewX(-8deg) translateX(6px) scale(1.04);
+}
+
+.env-p3r .p3-nav-link:hover::before {
+  transform: translateX(0) skewX(-8deg);
+  opacity: 1;
+}
+
+.env-p3r .p3-nav-link.is-active,
+.env-p3r .p3-nav-link.router-link-active {
+  color: var(--p3-cyan);
+  transform: skewX(-10deg) scale(1.14) translateX(6px);
+  text-shadow:
+    0 0 14px rgb(0 210 255 / 0.65),
+    2px 2px 0 #02060d;
+}
+
+.env-p3r .p3-nav-link.is-active::before,
+.env-p3r .p3-nav-link.router-link-active::before {
+  background: linear-gradient(105deg, transparent 0%, rgb(230 40 58 / 0.9) 40%, rgb(230 40 58 / 0.55) 100%);
+  transform: translateX(0) skewX(-8deg);
+  opacity: 1;
+}
+
+.env-p3r .p3-slash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: repeating-linear-gradient(
+    -28deg,
+    transparent,
+    transparent 18px,
+    rgb(0 210 255 / 0.03) 18px,
+    rgb(0 210 255 / 0.03) 19px
+  );
+}
+
+.env-p3r .card,
+.env-p3r .glass,
+.env-p3r .p3-panel {
+  background: var(--p3-glass) !important;
+  border: 1px solid rgb(0 210 255 / 0.3) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+  box-shadow:
+    0 16px 48px rgb(0 0 0 / 0.55),
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 0 0 1px rgb(0 210 255 / 0.08) !important;
+  backdrop-filter: blur(20px) saturate(160%);
+  color: var(--p3-ice);
+}
+
+.env-p3r .title,
+.env-p3r h1,
+.env-p3r h2 {
+  font-family: var(--p3-font-display);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.env-p3r .btn-primary {
+  background: linear-gradient(120deg, var(--p3-cyan), var(--p3-blue));
+  color: #02060d !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, 96% 0, 100% 100%, 4% 100%) !important;
+  box-shadow: 0 0 28px rgb(0 210 255 / 0.45);
+  font-family: var(--p3-font-display);
+  font-weight: 800;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.env-p3r .btn-primary:hover {
+  background: linear-gradient(120deg, #5ee8ff, var(--p3-cyan));
+  box-shadow: 0 0 36px rgb(0 210 255 / 0.7);
+}
+
+.env-p3r .btn-primary:active {
+  transform: scale(0.97);
+}
+
+.env-p3r .btn-ghost,
+.env-p3r .chip {
+  border-radius: 0;
+  border-color: rgb(0 210 255 / 0.35) !important;
+  background: rgb(5 22 48 / 0.65) !important;
+  color: var(--p3-ice) !important;
+  font-family: var(--p3-font-display);
+  font-weight: 700;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.72rem;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 100%, 8px 100%);
+}
+
+.env-p3r .chip-active {
+  background: var(--p3-cyan) !important;
+  border-color: var(--p3-cyan) !important;
+  color: #02060d !important;
+  box-shadow: 0 0 18px rgb(0 210 255 / 0.55);
+}
+
+.env-p3r .field {
+  border-radius: 0 !important;
+  background: rgb(2 6 13 / 0.85) !important;
+  border-color: rgb(0 210 255 / 0.3) !important;
+  color: var(--p3-ice) !important;
+  caret-color: var(--p3-cyan);
+}
+
+.env-p3r .field:focus {
+  border-color: var(--p3-cyan) !important;
+  box-shadow: 0 0 0 3px rgb(0 210 255 / 0.25);
+}
+
+.env-p3r .step-badge.is-done {
+  background: var(--p3-cyan);
+  color: #02060d;
+}
+
+.env-p3r .leaflet-container {
+  filter: saturate(0.8) contrast(1.08) brightness(0.88);
+}
+
+.env-p3r .geo-tiles {
+  filter: grayscale(0.4) brightness(0.72) contrast(1.12) hue-rotate(190deg) !important;
+}
+
+.env-p3r .p3-wallet {
+  font-family: var(--p3-font-display);
+  font-weight: 700;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgb(255 255 255 / 0.95);
+  color: #02060d;
+  padding: 0.4rem 0.75rem;
+  clip-path: polygon(0 0, 100% 0, 96% 100%, 0 100%);
+}
+
+.env-p3r .p3-hint {
+  font-family: var(--p3-font-display);
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgb(0 210 255 / 0.55);
+}
+
+.env-p3r .p3-date {
+  font-family: var(--p3-font-display);
+  font-weight: 700;
+  font-style: italic;
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgb(0 210 255 / 0.7);
+}
+
+.env-p3r ::selection {
+  background: rgb(0 210 255 / 0.35);
+  color: #fff;
+}
+
+/* Partículas flotantes */
+.env-p3r .p3-particles {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.env-p3r .p3-particles span {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgb(0 210 255 / 0.55);
+  box-shadow: 0 0 10px rgb(0 210 255 / 0.7);
+  animation: p3-float var(--dur, 12s) linear infinite;
+  animation-delay: var(--delay, 0s);
+  left: var(--x);
+  top: 110%;
+  opacity: 0.4;
+}
+
+@keyframes p3-float {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.55;
+  }
+  90% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(var(--drift, 40px), -120vh, 0) scale(1.2);
+    opacity: 0;
+  }
+}
+
+/* Transición diagonal de panel */
+.p3-sweep-enter-active {
+  transition:
+    opacity 0.35s var(--ease-p3),
+    transform 0.4s var(--ease-p3),
+    filter 0.35s var(--ease-p3);
+}
+.p3-sweep-leave-active {
+  transition:
+    opacity 0.22s var(--ease-p3),
+    transform 0.28s var(--ease-p3);
+}
+.p3-sweep-enter-from {
+  opacity: 0;
+  transform: translateX(28px) skewX(-4deg) scale(0.98);
+  filter: brightness(1.6) saturate(1.4);
+}
+.p3-sweep-leave-to {
+  opacity: 0;
+  transform: translateX(-16px) skewX(2deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .env-p3r .p3-nav-link,
+  .env-p3r .p3-nav-link::before,
+  .env-p3r .p3-particles span {
+    transition: none !important;
+    animation: none !important;
+  }
+  .p3-sweep-enter-from,
+  .p3-sweep-leave-to {
+    filter: none;
+    transform: none;
+  }
+}

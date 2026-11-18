@@ -3,15 +3,16 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import L from "leaflet";
 import { MORELIA_CENTER, zones } from "@/data/zones";
 import { tomtomFlowTilesUrl } from "@/lib/tomtom";
-import { poiGroups } from "@/lib/transit";
+import { poiGroups, flowStyle } from "@/lib/transit";
 import { businessFromPoi } from "@/lib/business";
 
 const props = defineProps({
   center: { type: Array, default: null },
   radius: { type: Number, default: 400 },
   layers: { type: Object, required: true },
-  pedHeat: { type: Array, default: () => [] },
-  vehHeat: { type: Array, default: () => [] },
+  pedFlows: { type: Array, default: () => [] },
+  pedNodes: { type: Array, default: () => [] },
+  vehFlows: { type: Array, default: () => [] },
   pois: { type: Array, default: () => [] },
   places: { type: Array, default: () => [] },
   bestSpot: { type: Object, default: null },
@@ -22,8 +23,9 @@ const emit = defineEmits(["pick", "view", "select"]);
 
 const el = ref(null);
 let map;
-let pedLayer;
-let vehLayer;
+let pedFlowLayer;
+let pedNodeLayer;
+let vehFlowLayer;
 let liveLayer;
 let poiLayer;
 let zonesLayer;
@@ -37,17 +39,15 @@ let localPick = null;
 let lastMoveEnd = 0;
 const canvas = L.canvas({ padding: 0.3, tolerance: 6 });
 
-// Más lejos que esto los puntos de negocios saturan el mapa.
-const POI_MIN_ZOOM = 15;
-
-const PED_GRADIENT = { 0.15: "#f7e2dc", 0.4: "#efae9f", 0.7: "#dd7a66", 1: "#c0503f" };
-const VEH_GRADIENT = { 0.15: "#e3dff3", 0.45: "#a89ed6", 0.75: "#6c5eb0", 1: "#3a3172" };
+/** Mostrar todos los POIs OSM de Morelia desde un zoom urbano razonable. */
+const POI_MIN_ZOOM = 13;
+const POI_MAX_DRAW = 8000;
 
 function ratingColor(r) {
-  if (r == null) return "#76707f";
-  if (r >= 4.5) return "#6a5aa8";
-  if (r >= 4) return "#a8741f";
-  return "#b5574b";
+  if (r == null) return "#5c5852";
+  if (r >= 4.5) return "#256f82";
+  if (r >= 4) return "#c48a1a";
+  return "#d4523e";
 }
 
 function placeIcon(p, i) {
@@ -58,7 +58,7 @@ function placeIcon(p, i) {
     className: "",
     iconSize: [size, size],
     html: `<div class="geo-dot is-clickable" style="width:${size}px;height:${size}px;--d:${Math.min(i * 45, 900)}ms;opacity:${inside ? 1 : 0.55}">
-      ${inside ? `<span class="halo" style="background:${color};opacity:.3"></span>` : ""}
+      ${inside ? `<span class="halo" style="background:${color};opacity:.35"></span>` : ""}
       <span class="core" style="background:${color};box-shadow:0 0 0 2px #fff"></span>
     </div>`,
   });
@@ -66,15 +66,15 @@ function placeIcon(p, i) {
 
 const centerIcon = L.divIcon({
   className: "",
-  iconSize: [34, 34],
-  iconAnchor: [17, 34],
-  html: `<div class="area-pin"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M12 22s-7-6.4-7-12a7 7 0 1 1 14 0c0 5.6-7 12-7 12z" fill="#6a5aa8" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="10" r="2.6" fill="#fbf8f6"/></svg></div>`,
+  iconSize: [36, 36],
+  iconAnchor: [18, 36],
+  html: `<div class="area-pin"><svg viewBox="0 0 24 24" width="36" height="36"><path d="M12 22s-7-6.4-7-12a7 7 0 1 1 14 0c0 5.6-7 12-7 12z" fill="#256f82" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="10" r="2.6" fill="#dedad3"/></svg></div>`,
 });
 
 const spotIcon = L.divIcon({
   className: "",
   iconSize: [22, 22],
-  html: `<div class="geo-dot" style="width:22px;height:22px"><span class="halo" style="background:#a8741f;opacity:.4"></span><span class="core" style="background:#a8741f;box-shadow:0 0 0 3px #fff"></span></div>`,
+  html: `<div class="geo-dot" style="width:22px;height:22px"><span class="halo" style="background:#c48a1a;opacity:.45"></span><span class="core" style="background:#c48a1a;box-shadow:0 0 0 3px #fff"></span></div>`,
 });
 
 const selectedIcon = L.divIcon({
@@ -93,14 +93,50 @@ function setLayer(layer, on) {
   if (!on && map.hasLayer(layer)) layer.remove();
 }
 
-function updateHeat(layer, points) {
+function drawFlows(layer, flows, kind) {
   if (!layer) return;
-  const c = layer._canvas;
-  if (c) c.style.opacity = "0";
-  setTimeout(() => {
-    layer.setLatLngs(points);
-    if (c) c.style.opacity = "1";
-  }, 200);
+  layer.clearLayers();
+  const sorted = [...flows].sort((a, b) => a.intensity - b.intensity);
+  for (const f of sorted) {
+    const s = flowStyle(f.intensity, kind);
+    // Halo suave debajo + trazo principal (mismo idioma que autos, sin manchas).
+    L.polyline(f.coords, {
+      renderer: canvas,
+      color: s.color,
+      weight: s.weight + 4,
+      opacity: Math.min(0.28, s.opacity * 0.35),
+      lineCap: "round",
+      lineJoin: "round",
+      interactive: false,
+    }).addTo(layer);
+    L.polyline(f.coords, {
+      renderer: canvas,
+      color: s.color,
+      weight: s.weight,
+      opacity: s.opacity,
+      lineCap: "round",
+      lineJoin: "round",
+      interactive: false,
+      className: kind === "ped" ? "flow-line flow-ped" : "flow-line flow-veh",
+    }).addTo(layer);
+  }
+}
+
+function drawPedNodes(nodes) {
+  if (!pedNodeLayer) return;
+  pedNodeLayer.clearLayers();
+  for (const n of nodes) {
+    const t = Math.max(0, Math.min(1, n.intensity));
+    L.circleMarker([n.lat, n.lng], {
+      renderer: canvas,
+      radius: 2.2 + t * 4.5,
+      weight: 1.5,
+      color: "#fff",
+      fillColor: t > 0.7 ? "#d4452a" : t > 0.4 ? "#e87a52" : "#f6b89a",
+      fillOpacity: 0.55 + t * 0.35,
+      interactive: false,
+    }).addTo(pedNodeLayer);
+  }
 }
 
 function animateRadius(to) {
@@ -109,7 +145,7 @@ function animateRadius(to) {
   const from = areaCircle.getRadius();
   const start = performance.now();
   const step = (now) => {
-    const t = Math.min(1, (now - start) / 450);
+    const t = Math.min(1, (now - start) / 380);
     areaCircle.setRadius(from + (to - from) * (1 - Math.pow(1 - t, 3)));
     if (t < 1) radiusFrame = requestAnimationFrame(step);
   };
@@ -125,10 +161,9 @@ function sameCoords(a, b) {
   return Boolean(a && b) && a[0] === b[0] && a[1] === b[1];
 }
 
-/** Lleva el mapa al área solo si quedó fuera de la vista. */
 function reveal(coords) {
   const visible = map.getBounds().pad(-0.12).contains(coords);
-  if (!visible || map.getZoom() < 14) map.flyTo(coords, Math.max(map.getZoom(), 15), { duration: 1 });
+  if (!visible || map.getZoom() < 14) map.flyTo(coords, Math.max(map.getZoom(), 15), { duration: 0.85 });
 }
 
 function drawArea() {
@@ -141,11 +176,11 @@ function drawArea() {
   if (!areaCircle) {
     areaCircle = L.circle(props.center, {
       radius: 0,
-      color: "#6a5aa8",
-      weight: 2,
-      fillColor: "#6a5aa8",
-      fillOpacity: 0.06,
-      dashArray: "6 8",
+      color: "#256f82",
+      weight: 2.5,
+      fillColor: "#256f82",
+      fillOpacity: 0.08,
+      dashArray: "5 7",
       interactive: false,
     }).addTo(map);
     centerMarker = L.marker(props.center, { icon: centerIcon, draggable: true, keyboard: false, zIndexOffset: 1000 }).addTo(map);
@@ -162,14 +197,14 @@ function drawArea() {
 function drawPois() {
   poiLayer.clearLayers();
   if (!props.layers.pois) return;
-  props.pois.slice(0, 5000).forEach((p) => {
+  props.pois.slice(0, POI_MAX_DRAW).forEach((p) => {
     L.circleMarker([p.lat, p.lng], {
       renderer: canvas,
       radius: p.name ? 4.5 : 3,
       weight: 1.5,
       color: "#fff",
       fillColor: poiGroups[p.group].color,
-      fillOpacity: p.name ? 0.95 : 0.6,
+      fillOpacity: p.name ? 0.95 : 0.65,
       bubblingMouseEvents: false,
     })
       .bindTooltip(escapeHtml(p.name || poiGroups[p.group].label), { direction: "top", offset: [0, -4] })
@@ -182,7 +217,7 @@ function drawZones() {
   zones.forEach((z) => {
     L.circle(z.coords, {
       radius: 450,
-      color: "#6a5aa8",
+      color: "#256f82",
       weight: 1.5,
       dashArray: "4 6",
       fillOpacity: 0.04,
@@ -223,8 +258,9 @@ function drawSelected() {
 
 function applyLayers() {
   const l = props.layers;
-  setLayer(pedLayer, l.pedestrian);
-  setLayer(vehLayer, l.vehicular);
+  setLayer(pedFlowLayer, l.pedestrian);
+  setLayer(pedNodeLayer, l.pedestrian);
+  setLayer(vehFlowLayer, l.vehicular);
   setLayer(liveLayer, l.live);
   setLayer(poiLayer, l.pois && map.getZoom() >= POI_MIN_ZOOM);
   setLayer(zonesLayer, l.zones);
@@ -247,7 +283,7 @@ function emitView() {
   });
 }
 
-onMounted(async () => {
+onMounted(() => {
   const start = props.initialView ?? { center: props.center ?? MORELIA_CENTER, zoom: 15 };
   map = L.map(el.value, { center: start.center, zoom: start.zoom, scrollWheelZoom: true, zoomControl: false });
   L.control.zoom({ position: "bottomright" }).addTo(map);
@@ -257,6 +293,9 @@ onMounted(async () => {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
 
+  pedFlowLayer = L.layerGroup();
+  pedNodeLayer = L.layerGroup();
+  vehFlowLayer = L.layerGroup();
   poiLayer = L.layerGroup();
   zonesLayer = L.layerGroup();
   placesLayer = L.layerGroup();
@@ -265,8 +304,10 @@ onMounted(async () => {
     liveLayer = L.tileLayer(tomtomFlowTilesUrl, { opacity: 0.8, zIndex: 5, attribution: "Tráfico &copy; TomTom" });
   }
   drawZones();
+  drawFlows(pedFlowLayer, props.pedFlows, "ped");
+  drawPedNodes(props.pedNodes);
+  drawFlows(vehFlowLayer, props.vehFlows, "veh");
 
-  // Un arrastre que termina justo antes del clic no debe mover el área.
   map.on("click", (e) => {
     if (Date.now() - lastMoveEnd < 250) return;
     pickHere(e.latlng);
@@ -274,15 +315,7 @@ onMounted(async () => {
   map.on("moveend", emitView);
   map.on("zoomend", () => setLayer(poiLayer, props.layers.pois && map.getZoom() >= POI_MIN_ZOOM));
 
-  window.L = L;
-  await import("leaflet.heat");
-  if (!map) return;
-  const heatOptions = { radius: 20, blur: 22, maxZoom: 17, minOpacity: 0.1 };
-  pedLayer = L.heatLayer(props.pedHeat, { ...heatOptions, radius: 26, blur: 30, max: 2.6, gradient: PED_GRADIENT });
-  vehLayer = L.heatLayer(props.vehHeat, { ...heatOptions, radius: 11, blur: 10, max: 1.4, minOpacity: 0.2, gradient: VEH_GRADIENT });
-
   applyLayers();
-  [pedLayer, vehLayer].forEach((h) => h._canvas?.classList.add("heat-canvas"));
   localPick = props.center;
   drawArea();
   drawPlaces();
@@ -291,13 +324,20 @@ onMounted(async () => {
   emitView();
 });
 
-watch(() => props.pedHeat, (v) => updateHeat(pedLayer, v));
-watch(() => props.vehHeat, (v) => updateHeat(vehLayer, v));
+watch(
+  () => props.pedFlows,
+  (v) => drawFlows(pedFlowLayer, v, "ped"),
+);
+watch(
+  () => props.pedNodes,
+  (v) => drawPedNodes(v),
+);
+watch(
+  () => props.vehFlows,
+  (v) => drawFlows(vehFlowLayer, v, "veh"),
+);
 watch(() => props.pois, drawPois);
-watch(() => ({ ...props.layers }), () => {
-  applyLayers();
-  [pedLayer, vehLayer].forEach((h) => h?._canvas?.classList.add("heat-canvas"));
-});
+watch(() => ({ ...props.layers }), applyLayers);
 watch(() => props.center, drawArea);
 watch(() => props.radius, () => {
   animateRadius(props.radius);
@@ -315,7 +355,7 @@ onBeforeUnmount(() => {
 
 defineExpose({
   focus(coords, zoom = 16) {
-    map?.flyTo(coords, zoom, { duration: 1.1 });
+    map?.flyTo(coords, zoom, { duration: 0.9 });
   },
   invalidate() {
     map?.invalidateSize();

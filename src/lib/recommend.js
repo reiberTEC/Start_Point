@@ -2,6 +2,7 @@ import { DEFAULT_WEIGHTS, levelFor } from "@/lib/ivc";
 import { bearingLabel, haversineKm, offsetMeters } from "@/lib/geo";
 import { transitAt } from "@/lib/transit";
 import { deliveryDemand } from "@/lib/places";
+import { estimateSales } from "@/lib/ventas";
 
 const RAW_MIN = 0.28;
 const RAW_MAX = 0.85;
@@ -115,6 +116,15 @@ export function recommend({ concept, center, radius, places, category, nearest, 
     reasons.push({ kind: "neutral", text: "El área está fuera de las zonas estudiadas; la demanda de delivery es aproximada." });
   }
 
+  const sales = estimateSales({
+    concept,
+    center,
+    radius,
+    transitAvg: transit.avg,
+    competitors: inArea,
+    ownAttractiveness: avgRating != null ? Math.min(4.8, avgRating + 0.15) : 4.2,
+  });
+
   return {
     score,
     level,
@@ -126,5 +136,6 @@ export function recommend({ concept, center, radius, places, category, nearest, 
     totalRatings,
     transit,
     bestSpot: findBetterSpot(osm, center, radius, places),
+    sales,
   };
 }

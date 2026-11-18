@@ -7,7 +7,7 @@ const { dark } = useSettings();
 <template>
   <button
     type="button"
-    class="grid h-11 w-11 place-items-center rounded-full border border-ink/10 bg-white/70 text-ink transition hover:scale-105 hover:rotate-12 dark:border-white/10 dark:bg-night-2 dark:text-cream"
+    class="grid h-11 w-11 place-items-center rounded-sm border border-ink/10 bg-white/70 text-ink transition-[transform,background-color] duration-200 hover:bg-sand active:scale-[0.97] dark:border-white/10 dark:bg-night-2 dark:text-cream"
     :aria-label="dark ? 'Usar modo claro' : 'Usar modo oscuro'"
     @click="dark = !dark"
   >
@@ -26,14 +26,16 @@ const { dark } = useSettings();
 <style scoped>
 .swap-enter-active,
 .swap-leave-active {
-  transition: all 0.3s var(--ease-soft);
+  transition:
+    opacity 0.2s var(--ease-out-strong),
+    transform 0.2s var(--ease-out-strong);
 }
 .swap-enter-from {
   opacity: 0;
-  transform: rotate(-90deg) scale(0.5);
+  transform: rotate(-40deg) scale(0.92);
 }
 .swap-leave-to {
   opacity: 0;
-  transform: rotate(90deg) scale(0.5);
+  transform: rotate(40deg) scale(0.92);
 }
 </style>
