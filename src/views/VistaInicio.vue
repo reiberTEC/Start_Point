@@ -98,7 +98,7 @@ onUnmounted(() => window.removeEventListener("pointermove", onMove));
       </aside>
 
       <!-- Centro: marca + silueta -->
-      <section class="relative flex min-h-[48svh] flex-col justify-center px-5 py-12 md:px-10 lg:min-h-0 lg:py-16">
+      <main class="relative flex min-h-[48svh] flex-col justify-center px-5 py-12 md:px-10 lg:min-h-0 lg:py-16">
         <div
           class="silhouette pointer-events-none absolute inset-x-[6%] top-[6%] bottom-[8%] opacity-45 lg:inset-x-[10%]"
           :style="{ transform: `translate3d(${px}px, ${py}px, 0)` }"
@@ -114,7 +114,7 @@ onUnmounted(() => window.removeEventListener("pointermove", onMove));
           <RouterLink to="/acceso" class="btn-primary !px-7 !py-3.5 text-sm">Abrir el mapa</RouterLink>
           <button type="button" class="btn-ghost !px-5 !py-3 text-xs" @click="section = 'sistema'">Ver sistema</button>
         </div>
-      </section>
+      </main>
 
       <!-- Panel dinámico derecho -->
       <aside class="relative flex items-center px-4 pb-10 pt-2 md:px-6 lg:pr-8 lg:pl-2">

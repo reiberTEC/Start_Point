@@ -2,7 +2,15 @@ import { ref } from "vue";
 
 // Autenticación simulada en localStorage hasta que exista el backend FastAPI.
 const KEY = "geonegocio:user";
-const user = ref(JSON.parse(localStorage.getItem(KEY) || "null"));
+function readUser() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || "null");
+  } catch {
+    localStorage.removeItem(KEY);
+    return null;
+  }
+}
+const user = ref(readUser());
 
 export function useAuth() {
   function login({ name, email }) {

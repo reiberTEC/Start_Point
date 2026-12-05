@@ -123,7 +123,7 @@ export async function fetchPlaceDetails(b) {
   }
   await place.fetchFields({ fields: DETAIL_FIELDS });
 
-  let openNow = null;
+  let openNow;
   try {
     openNow = place.regularOpeningHours ? await place.isOpen() : null;
   } catch {

@@ -89,7 +89,7 @@ function groupRoadFlows(roads, pick, rhythmKey, period) {
 export function pedestrianFlows(data, period) {
   const byId = new Map();
   for (const r of data.roads) {
-    let base = 0;
+    let base;
     if (!r.vehicular) base = Math.max(0.35, r.w) * 1.05;
     else if (r.w >= 0.25) base = r.w * 0.55;
     else continue;
